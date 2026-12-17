@@ -1,131 +1,220 @@
 
+
+require("dotenv").config();
+
+
+const NODE_ENV = process.env.NODE_ENV || "development";
+
+if (NODE_ENV === "production") {
+    console.log("Running in Production Mode");
+} else {
+    console.log("Running in Development Mode");
+}
+
+console.log(`Environment: ${NODE_ENV}`);
+
 const express = require("express");
+const cors = require("cors");
+const pool = require("./db");
 
 const app = express();
 
+// Middleware
+app.use(cors());
 app.use(express.json());
 
-const PORT = 5000;
+// Server port
+const PORT = process.env.PORT || 5000;
 
-let projects = [];
 
-// Home API
+// 1. HOME API
 app.get("/", (req, res) => {
     res.send("Welcome to DevTrack Backend!");
 });
 
-app.post("/api/projects", (req, res) => {
+// 2. POST API - Create a project
+// POST API - Create a new project
+app.post("/api/projects", async (req, res, next) => {
+    try {
+        const { name, description, status } = req.body;
 
-    const project = {
-        id: Date.now(),
-        name: req.body.name,
-        description: req.body.description,
-        status: req.body.status
-    };
+        // Validate project name
+        if (!name || !name.trim()) {
+            const error = new Error("Project name is required");
+            error.status = 400;
+            throw error;
+        }
 
-    projects.push(project);
+        // Validate description
+        if (!description || !description.trim()) {
+            const error = new Error("Project description is required");
+            error.status = 400;
+            throw error;
+        }
 
-    res.status(201).json({
-        message: "Project created successfully!",
-        data: project
-    });
+        // Validate status
+        const validStatuses = ["Pending", "In Progress", "Completed"];
 
-});
+        if (!validStatuses.includes(status)) {
+            const error = new Error("Invalid project status");
+            error.status = 400;
+            throw error;
+        }
 
-// GET API - Retrieve All Projects
-app.get("/api/projects", (req, res) => {
+        const result = await pool.query(
+            `INSERT INTO projects (name, description, status)
+             VALUES ($1, $2, $3)
+             RETURNING *`,
+            [name.trim(), description.trim(), status]
+        );
 
-    res.json({
-        message: "Projects retrieved successfully!",
-        data: projects
-    });
-
-});
-
-
-
-app.get("/api/projects/:id", (req, res) => {
-
-    const projectId = Number(req.params.id);
-
-    const project = projects.find(
-        (p) => p.id === projectId
-    );
-
-    if (!project) {
-        return res.status(404).json({
-            message: "Project not found"
+        res.status(201).json({
+            message: "Project created successfully!",
+            data: result.rows[0]
         });
+
+    } catch (error) {
+        next(error);
     }
-
-    res.json({
-        message: "Project retrieved successfully!",
-        data: project
-    });
-
 });
+// 3. GET API - Retrieve all projects
 
+app.get("/api/projects", async (req, res, next) => {
+    try {
+        const result = await pool.query(
+            "SELECT * FROM projects ORDER BY id ASC"
+        );
 
-
-app.put("/api/projects/:id", (req, res) => {
-
-    const projectId = Number(req.params.id);
-
-    const project = projects.find(
-        (p) => p.id === projectId
-    );
-
-    if (!project) {
-        return res.status(404).json({
-            message: "Project not found"
+        res.status(200).json({
+            message: "Projects retrieved successfully!",
+            data: result.rows
         });
+
+    } catch (error) {
+        next(error);
     }
-
-    project.name = req.body.name;
-    project.description = req.body.description;
-    project.status = req.body.status;
-
-    res.json({
-        message: "Project updated successfully!",
-        data: project
-    });
-
 });
 
-// DELETE API - Delete a project
-app.delete("/api/projects/:id", (req, res) => {
 
-    // Get project ID from URL
-    const projectId = Number(req.params.id);
+/// PUT API - Update an existing project
+app.put("/api/projects/:id", async (req, res, next) => {
+    try {
+        const { id } = req.params;
+        const { name, description, status } = req.body;
 
-    // Find the project index
-    const projectIndex = projects.findIndex(
-        (p) => p.id === projectId
-    );
+        // 1. Validate project ID
+        if (!/^[1-9]\d*$/.test(id)) {
+            const error = new Error("Invalid project ID");
+            error.status = 400;
+            throw error;
+        }
 
-    // Check whether project exists
-    if (projectIndex === -1) {
-        return res.status(404).json({
-            message: "Project not found"
+        // 2. Validate project name
+        if (!name || !name.trim()) {
+            const error = new Error("Project name is required");
+            error.status = 400;
+            throw error;
+        }
+
+        // 3. Validate description
+        if (!description || !description.trim()) {
+            const error = new Error("Project description is required");
+            error.status = 400;
+            throw error;
+        }
+
+        // 4. Validate status
+        const validStatuses = [
+            "Pending",
+            "In Progress",
+            "Completed"
+        ];
+
+        if (!validStatuses.includes(status)) {
+            const error = new Error("Invalid project status");
+            error.status = 400;
+            throw error;
+        }
+
+        // 5. Update PostgreSQL record
+        const result = await pool.query(
+            `UPDATE projects
+             SET name = $1,
+                 description = $2,
+                 status = $3
+             WHERE id = $4
+             RETURNING *`,
+            [name.trim(), description.trim(), status, id]
+        );
+
+        // 6. Check whether project exists
+        if (result.rows.length === 0) {
+            const error = new Error("Project not found");
+            error.status = 404;
+            throw error;
+        }
+
+        res.status(200).json({
+            message: "Project updated successfully!",
+            data: result.rows[0]
         });
+
+    } catch (error) {
+        next(error);
     }
-
-    // Delete the project
-    const deletedProject = projects.splice(projectIndex, 1);
-
-    // Send response
-    res.json({
-        message: "Project deleted successfully!",
-        data: deletedProject[0]
-    });
 });
 
 
+
+
+
+// 6. DELETE API - Delete a project
+
+app.delete("/api/projects/:id", async (req, res, next) => {
+    try {
+        const { id } = req.params;
+
+        // Validate project ID
+        if (!/^[1-9]\d*$/.test(id)) {
+            const error = new Error("Invalid project ID");
+            error.status = 400;
+            throw error;
+        }
+
+        const result = await pool.query(
+            "DELETE FROM projects WHERE id = $1 RETURNING *",
+            [id]
+        );
+
+        if (result.rows.length === 0) {
+            const error = new Error("Project not found");
+            error.status = 404;
+            throw error;
+        }
+
+        res.status(200).json({
+            message: "Project deleted successfully!",
+            data: result.rows[0]
+        });
+
+    } catch (error) {
+        next(error);
+    }
+});
+
+
+// Centralized Error Handling Middleware
+app.use((err, req, res, next) => {
+    console.error(err.stack);
+
+    res.status(err.status || 500).json({
+        message: err.status
+            ? err.message
+            : "Internal Server Error"
+    });
+});
 
 // Start Server
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server is running on port ${PORT}`);
 });
-
-
-

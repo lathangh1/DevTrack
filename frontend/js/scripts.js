@@ -1,15 +1,32 @@
 
-// 1. Get projects from localStorage
+// ==========================================
+// 1. BACKEND API URL
+// ==========================================
+
+const API_URL = "http://localhost:5000/api/projects";
+
+
+// ==========================================
+// 2. PROJECT VARIABLES
+// ==========================================
+
+// Store projects retrieved from backend
 let projects = [];
-// 2. Track which project is being edited
+
+// Track which project is being edited
 let editingProjectId = null;
 
 
-// 3. Connect HTML elements
+// ==========================================
+// 3. CONNECT HTML ELEMENTS
+// ==========================================
+
 const projectForm = document.getElementById("projectForm");
+
 const projectNameInput = document.getElementById("projectName");
 const projectDescriptionInput = document.getElementById("projectDescription");
 const projectStatusInput = document.getElementById("projectStatus");
+
 const projectList = document.getElementById("projectList");
 const createProjectBtn = document.getElementById("createProjectBtn");
 
@@ -24,8 +41,11 @@ const inProgressProjects = document.getElementById("inProgressProjects");
 const completedProjects = document.getElementById("completedProjects");
 
 
-// 4. Create and update projects
-projectForm.addEventListener("submit", function(event) {
+// ==========================================
+// 4. CREATE AND UPDATE PROJECTS
+// ==========================================
+
+projectForm.addEventListener("submit", async function(event) {
 
     event.preventDefault();
 
@@ -33,57 +53,104 @@ projectForm.addEventListener("submit", function(event) {
     const projectDescription = projectDescriptionInput.value.trim();
     const projectStatus = projectStatusInput.value;
 
-    if (editingProjectId !== null) {
+    try {
 
-        // Update existing project
-        projects = projects.map(project => {
+        // UPDATE PROJECT
+        if (editingProjectId !== null) {
 
-            if (project.id === editingProjectId) {
+            const response = await fetch(
+                `${API_URL}/${editingProjectId}`,
+                {
+                    method: "PUT",
 
-                return {
-                    ...project,
-                    name: projectName,
-                    description: projectDescription,
-                    status: projectStatus
-                };
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
 
+                    body: JSON.stringify({
+                        name: projectName,
+                        description: projectDescription,
+                        status: projectStatus
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.message || "Project update failed");
             }
 
-            return project;
-        });
+            // Update frontend array
+            projects = projects.map(project =>
+                project.id === editingProjectId ? result.data : project
+            );
 
-        editingProjectId = null;
+            console.log("Project updated:", result.data);
 
-    } else {
+            editingProjectId = null;
 
-        // Create new project
-        const newProject = {
-            id: Date.now(),
-            name: projectName,
-            description: projectDescription,
-            status: projectStatus
-        };
+        }
 
-        projects.push(newProject);
+        // CREATE PROJECT
+        else {
+
+            const response = await fetch(
+                API_URL,
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify({
+                        name: projectName,
+                        description: projectDescription,
+                        status: projectStatus
+                    })
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.message || "Project creation failed");
+            }
+
+            // Add backend response to frontend array
+            projects.push(result.data);
+
+            console.log("Project created:", result.data);
+
+        }
+
+        // Refresh project display
+        displayProjects();
+
+        // Clear form
+        projectForm.reset();
+
+        // Reset button
+        createProjectBtn.textContent = "Create Project";
 
     }
 
-    // Save projects
-    localStorage.setItem("projects", JSON.stringify(projects));
+    catch (error) {
 
-    // Refresh project list and dashboard
-    displayProjects();
+        console.error("Error:", error);
 
-    // Clear form
-    projectForm.reset();
+        alert("Something went wrong: " + error.message);
 
-    // Reset button
-    createProjectBtn.textContent = "Create Project";
+    }
 
 });
 
 
-// 5. Display projects with search, filter and sorting
+// ==========================================
+// 5. DISPLAY PROJECTS
+// ==========================================
+
 function displayProjects() {
 
     // Clear previous project cards
@@ -118,23 +185,30 @@ function displayProjects() {
             a.name.localeCompare(b.name)
         );
 
-    } else if (sortProjects.value === "name-desc") {
+    }
+
+    else if (sortProjects.value === "name-desc") {
 
         sortedProjects.sort((a, b) =>
             b.name.localeCompare(a.name)
         );
 
-    } else if (sortProjects.value === "newest") {
+    }
+
+    else if (sortProjects.value === "newest") {
 
         sortedProjects.sort((a, b) => b.id - a.id);
 
-    } else if (sortProjects.value === "oldest") {
+    }
+
+    else if (sortProjects.value === "oldest") {
 
         sortedProjects.sort((a, b) => a.id - b.id);
 
     }
 
-    // Display sorted projects
+
+    // Display projects
     sortedProjects.forEach(function(project) {
 
         const card = document.createElement("div");
@@ -159,18 +233,24 @@ function displayProjects() {
 
         // Edit button
         const editButton = document.createElement("button");
+
         editButton.textContent = "Edit";
 
         editButton.addEventListener("click", function() {
+
             editProject(project.id);
+
         });
 
         // Delete button
         const deleteButton = document.createElement("button");
+
         deleteButton.textContent = "Delete";
 
         deleteButton.addEventListener("click", function() {
+
             deleteProject(project.id);
+
         });
 
         // Add elements to card
@@ -185,10 +265,12 @@ function displayProjects() {
 
     });
 
+
     // Show message if no projects match
     if (filteredProjects.length === 0) {
 
         const message = document.createElement("p");
+
         message.textContent = "No projects found.";
 
         projectList.appendChild(message);
@@ -198,7 +280,10 @@ function displayProjects() {
 }
 
 
-// 6. Update dashboard counts
+// ==========================================
+// 6. UPDATE DASHBOARD
+// ==========================================
+
 function updateDashboard() {
 
     // Total projects
@@ -206,35 +291,53 @@ function updateDashboard() {
 
     // Pending projects
     pendingProjects.textContent = projects.filter(function(project) {
+
         return project.status === "Pending";
+
     }).length;
 
     // In Progress projects
     inProgressProjects.textContent = projects.filter(function(project) {
+
         return project.status === "In Progress";
+
     }).length;
 
     // Completed projects
     completedProjects.textContent = projects.filter(function(project) {
+
         return project.status === "Completed";
+
     }).length;
 
 }
 
 
-// 7. Search projects when typing
+// ==========================================
+// 7. SEARCH PROJECTS
+// ==========================================
+
 searchInput.addEventListener("input", displayProjects);
 
 
-// 8. Filter projects when status changes
+// ==========================================
+// 8. FILTER PROJECTS
+// ==========================================
+
 filterStatus.addEventListener("change", displayProjects);
 
 
-// 9. Sort projects when sorting option changes
+// ==========================================
+// 9. SORT PROJECTS
+// ==========================================
+
 sortProjects.addEventListener("change", displayProjects);
 
 
-// 10. Edit project
+// ==========================================
+// 10. EDIT PROJECT
+// ==========================================
+
 function editProject(id) {
 
     const project = projects.find(p => p.id === id);
@@ -242,7 +345,9 @@ function editProject(id) {
     if (!project) return;
 
     projectNameInput.value = project.name;
+
     projectDescriptionInput.value = project.description;
+
     projectStatusInput.value = project.status;
 
     editingProjectId = id;
@@ -252,27 +357,105 @@ function editProject(id) {
 }
 
 
-// 11. Delete project
-function deleteProject(id) {
+// ==========================================
+// 11. DELETE PROJECT
+// ==========================================
 
-    projects = projects.filter(project => project.id !== id);
+async function deleteProject(id) {
 
-    localStorage.setItem("projects", JSON.stringify(projects));
+    // Ask for confirmation
+    const confirmDelete = confirm(
+        "Are you sure you want to delete this project?"
+    );
 
-    displayProjects();
+    if (!confirmDelete) return;
 
-    if (editingProjectId === id) {
+    try {
 
-        editingProjectId = null;
+        const response = await fetch(
+            `${API_URL}/${id}`,
+            {
+                method: "DELETE"
+            }
+        );
 
-        projectForm.reset();
+        const result = await response.json();
 
-        createProjectBtn.textContent = "Create Project";
+        if (!response.ok) {
+            throw new Error(result.message || "Project deletion failed");
+        }
+
+        // Remove deleted project from frontend array
+        projects = projects.filter(project => project.id !== id);
+
+        // Refresh display
+        displayProjects();
+
+        // Reset form if deleted project was being edited
+        if (editingProjectId === id) {
+
+            editingProjectId = null;
+
+            projectForm.reset();
+
+            createProjectBtn.textContent = "Create Project";
+
+        }
+
+        console.log("Project deleted:", result);
+
+    }
+
+    catch (error) {
+
+        console.error("Delete error:", error);
+
+        alert("Something went wrong: " + error.message);
 
     }
 
 }
 
 
-// 12. Load saved projects when page opens
-displayProjects();
+// ==========================================
+// 12. GET PROJECTS FROM BACKEND
+// ==========================================
+
+async function getProjects() {
+
+    try {
+
+        const response = await fetch(API_URL);
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.message || "Failed to retrieve projects");
+        }
+
+        // Store backend projects
+        projects = result.data;
+
+        // Display projects
+        displayProjects();
+
+        console.log("Projects retrieved successfully:", projects);
+
+    }
+
+    catch (error) {
+
+        console.error("Error fetching projects:", error);
+
+        alert("Unable to load projects. Please check your backend server.");
+
+    }
+
+}
+
+
+// ==========================================
+// 13. LOAD PROJECTS WHEN PAGE OPENS
+// ==========================================
+
+getProjects();
